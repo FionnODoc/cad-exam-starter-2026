@@ -62,6 +62,14 @@ export class TicketingStack extends cdk.Stack {
       receiveMessageWaitTime: cdk.Duration.seconds(10),
     });
 
+    const ordersPlacedTopic = new sns.Topic(this, "OrdersPlacedTopic", { // Q5A
+      displayName: "Orders placed topic",
+    });
+
+    const ticketsSoldQueue = new sqs.Queue(this, "TicketsSoldQ", { // Q5A
+      receiveMessageWaitTime: cdk.Duration.seconds(10),
+    });
+
     // Lambda functions
 
     const lambdaA = new lambdanode.NodejsFunction(this, "lambdaA", {
@@ -70,7 +78,7 @@ export class TicketingStack extends cdk.Stack {
       timeout: cdk.Duration.seconds(15),
       memorySize: 128,
       retryAttempts: 0,
-             onFailure: new destinations.SqsDestination(failedEventsQueue),
+      onFailure: new destinations.SqsDestination(failedEventsQueue),
       environment: {
         TABLE_NAME: eventsTable.tableName,
         REGION: "eu-north-1",
@@ -82,7 +90,6 @@ export class TicketingStack extends cdk.Stack {
       entry: `${__dirname}/../lambdas/lambdaB.ts`,
       timeout: cdk.Duration.seconds(15),
       memorySize: 128,
-      retryAttempts: 0,
       environment: {
         REGION: "eu-north-1",
       },
@@ -96,16 +103,9 @@ export class TicketingStack extends cdk.Stack {
       environment: {
         REGION: "eu-north-1",
         TABLE_NAME: ordersTable.tableName,
+        TOPIC_ARN: ordersPlacedTopic.topicArn, // Q5A
       },
     });
-    
-
-
-
-
-
-    
-    
 
     const lambdaD = new lambdanode.NodejsFunction(this, "lambdaD", {
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -114,6 +114,7 @@ export class TicketingStack extends cdk.Stack {
       memorySize: 128,
       environment: {
         REGION: "eu-north-1",
+        TABLE_NAME: eventsTable.tableName, // Q5A
       },
     });
 
@@ -139,29 +140,40 @@ export class TicketingStack extends cdk.Stack {
       })
     );
 
+    ordersPlacedTopic.addSubscription(
+      new subs.SqsSubscription(ticketsSoldQueue) // Q5A
+    );
 
-  
-        // Event sources
+    // Event sources
 
-    const failedEventsEventSource = new events.SqsEventSource(failedEventsQueue, {
-      batchSize: 5,
-      maxBatchingWindow: cdk.Duration.seconds(10),
-    });
-    lambdaB.addEventSource(failedEventsEventSource);
+    lambdaB.addEventSource(
+      new events.SqsEventSource(failedEventsQueue, {
+        batchSize: 5,
+        maxBatchingWindow: cdk.Duration.seconds(10),
+      })
+    );
 
-    const ordersEventSource = new events.SqsEventSource(ordersQueue, {
-      batchSize: 5,
-      maxBatchingWindow: cdk.Duration.seconds(5),
-      maxConcurrency: 2,
-    });
-    lambdaC.addEventSource(ordersEventSource); // Q4
+    lambdaC.addEventSource(
+      new events.SqsEventSource(ordersQueue, {
+        batchSize: 5,
+        maxBatchingWindow: cdk.Duration.seconds(5),
+        maxConcurrency: 2,
+      })
+    );
 
+    lambdaD.addEventSource( // Q5A
+      new events.SqsEventSource(ticketsSoldQueue, {
+        batchSize: 5,
+        maxBatchingWindow: cdk.Duration.seconds(5),
+      })
+    );
 
     // Permissions
 
     eventsTable.grantReadWriteData(lambdaA);
-
-        ordersTable.grantReadWriteData(lambdaC);
+    ordersTable.grantReadWriteData(lambdaC);
+    eventsTable.grantReadWriteData(lambdaD);   // Q5A
+    ordersPlacedTopic.grantPublish(lambdaC);   // Q5As
 
     // Output
 
