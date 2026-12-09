@@ -95,8 +95,17 @@ export class TicketingStack extends cdk.Stack {
       memorySize: 128,
       environment: {
         REGION: "eu-north-1",
+        TABLE_NAME: ordersTable.tableName,
       },
     });
+    
+
+
+
+
+
+    
+    
 
     const lambdaD = new lambdanode.NodejsFunction(this, "lambdaD", {
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -120,6 +129,18 @@ export class TicketingStack extends cdk.Stack {
       })
     );
 
+    ticketingTopic.addSubscription(
+      new subs.SqsSubscription(ordersQueue, {
+        filterPolicyWithMessageBody: {
+          orderId: sns.FilterOrPolicy.filter(
+            sns.SubscriptionFilter.existsFilter()
+          ),
+        },
+      })
+    );
+
+
+  
         // Event sources
 
     const failedEventsEventSource = new events.SqsEventSource(failedEventsQueue, {
@@ -127,11 +148,20 @@ export class TicketingStack extends cdk.Stack {
       maxBatchingWindow: cdk.Duration.seconds(10),
     });
     lambdaB.addEventSource(failedEventsEventSource);
-    
+
+    const ordersEventSource = new events.SqsEventSource(ordersQueue, {
+      batchSize: 5,
+      maxBatchingWindow: cdk.Duration.seconds(5),
+      maxConcurrency: 2,
+    });
+    lambdaC.addEventSource(ordersEventSource); // Q4
+
 
     // Permissions
 
     eventsTable.grantReadWriteData(lambdaA);
+
+        ordersTable.grantReadWriteData(lambdaC);
 
     // Output
 
